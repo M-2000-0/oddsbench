@@ -7,7 +7,7 @@ from src.ingest import load_daily_min_temps
 from src.features import make_supervised, feature_columns
 from src.split import walk_forward_splits
 from src.models import get_models, fit_predict
-from src.eval import evaluate_fold, calibration_bins, brier_skill_score
+from src.eval import evaluate_fold, calibration_bins, brier_skill_score, bootstrap_mean_ci
 from src.report import write_report, write_reliability_svg
 
 ROOT = Path(__file__).resolve().parent
@@ -47,6 +47,15 @@ def main():
     summary = summary.merge(bss, on='model').sort_values('brier_mean')
 
     best = summary.iloc[0]['model']
+    # bootstrap CI over fold-level Brier means (small-n fold bootstrap; transparent)
+    best_scores = metrics[metrics['model']==best]['brier'].values
+    const_scores = metrics[metrics['model']=='baseline_constant_rate']['brier'].values
+    best_ci = bootstrap_mean_ci(best_scores)
+    const_ci = bootstrap_mean_ci(const_scores)
+    diff = const_scores - best_scores  # positive = best better
+    diff_ci = bootstrap_mean_ci(diff)
+    meta_extra = {'best_brier_ci95': best_ci, 'const_brier_ci95': const_ci, 'brier_diff_ci95': diff_ci}
+
     calib_best = calib_all[calib_all['model'] == best].copy() if not calib_all.empty else pd.DataFrame()
     if not calib_best.empty:
         calib_best = (calib_best.groupby(['bin_lo','bin_hi'], as_index=False)
@@ -60,6 +69,7 @@ def main():
         'threshold_c': THRESHOLD_C,
         'positive_rate': float(sup['y'].mean()),
         'best_model': best,
+        **meta_extra,
     }
 
     report_path = write_report(metrics, calib_best, summary, REPORTS, meta)
@@ -71,6 +81,9 @@ def main():
     print(summary[['model','brier_mean','brier_std','log_loss_mean','ece_mean','brier_skill_vs_constant']].to_string(index=False))
     print()
     print(f"best model (mean Brier): {best}")
+    print(f"best Brier 95% bootstrap CI (fold-level): {best_ci[0]:.4f}..{best_ci[1]:.4f}")
+    print(f"constant baseline Brier 95% CI: {const_ci[0]:.4f}..{const_ci[1]:.4f}")
+    print(f"Brier improvement (constant-best) 95% CI: {diff_ci[0]:.4f}..{diff_ci[1]:.4f}")
     print(f"report: {report_path}")
     print(f"reliability svg: {svg_path}")
 

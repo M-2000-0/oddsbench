@@ -20,6 +20,14 @@ Probabilistic forecast: will next day's minimum temperature be >= 15.0C? (Melbou
 | baseline_persistence_today |     0.126884 |    0.020799 |        0.421182 |   0.254384 |   0.096536 |                  0.132074 |
 | baseline_constant_rate     |     0.146192 |    0.025194 |        0.468385 |   0.292001 |   0.03457  |                  0        |
 
+## Uncertainty (fold-level bootstrap, 95% CI)
+
+- best model (logistic_no_calendar) Brier: 0.0841 .. 0.1023
+- constant baseline Brier: 0.1269 .. 0.1631
+- improvement (constant - best): 0.0388 .. 0.0685
+
+_Note: 7 folds only; bootstrap is over fold-level means (transparent but limited sample size)._
+
 ## Calibration (best model by mean Brier)
 
 |   bin_lo |   bin_hi |   count |   pred_mean |   actual_rate |        gap |

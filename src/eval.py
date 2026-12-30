@@ -55,3 +55,13 @@ def evaluate_fold(y: np.ndarray, p: np.ndarray) -> dict:
         'mae': mae(y, p),
         'ece': ece(y, p),
     }
+
+def bootstrap_mean_ci(values, n: int = 2000, seed: int = 42, alpha: float = 0.05):
+    rng = np.random.default_rng(seed)
+    vals = np.array(list(values), dtype=float)
+    if len(vals) == 0:
+        return (0.0, 0.0)
+    means = [float(np.mean(rng.choice(vals, size=len(vals), replace=True))) for _ in range(n)]
+    lo, hi = np.quantile(means, [alpha/2, 1-alpha/2])
+    return float(lo), float(hi)
+

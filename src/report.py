@@ -70,6 +70,18 @@ def write_report(metrics: pd.DataFrame, calibration: pd.DataFrame, summary: pd.D
     lines.append('')
     lines.append(show.to_markdown(index=False))
     lines.append('')
+    if 'best_brier_ci95' in meta:
+        lo,hi = meta['best_brier_ci95']
+        clo,chi = meta['const_brier_ci95']
+        dlo,dhi = meta['brier_diff_ci95']
+        lines.append('## Uncertainty (fold-level bootstrap, 95% CI)')
+        lines.append('')
+        lines.append(f"- best model ({meta.get('best_model')}) Brier: {lo:.4f} .. {hi:.4f}")
+        lines.append(f"- constant baseline Brier: {clo:.4f} .. {chi:.4f}")
+        lines.append(f"- improvement (constant - best): {dlo:.4f} .. {dhi:.4f}")
+        lines.append('')
+        lines.append('_Note: 7 folds only; bootstrap is over fold-level means (transparent but limited sample size)._')
+        lines.append('')
     lines.append('## Calibration (best model by mean Brier)')
     lines.append('')
     if not calibration.empty:
