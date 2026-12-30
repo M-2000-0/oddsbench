@@ -52,8 +52,20 @@ class GBDTModel:
     def predict_proba(self, X):
         return self.model.predict_proba(X)[:, 1]
 
+class LogisticNoCalendar:
+    """Ablation: logistic regression without day-of-year sin/cos features."""
+    name = "logistic_no_calendar"
+    def __init__(self):
+        self.model = LogisticRegression(max_iter=1000, solver='lbfgs')
+    def fit(self, X, y):
+        # drop last 2 columns (doy_sin, doy_cos) by convention
+        self.model.fit(X[:, :-2], y)
+        return self
+    def predict_proba(self, X):
+        return self.model.predict_proba(X[:, :-2])[:, 1]
+
 def get_models(threshold_c: float = 15.0):
-    return [ConstantBaseline(), PersistenceBaseline(threshold_c=threshold_c), LogisticModel(), GBDTModel()]
+    return [ConstantBaseline(), PersistenceBaseline(threshold_c=threshold_c), LogisticModel(), GBDTModel(), LogisticNoCalendar()]
 
 def fit_predict(model, train: pd.DataFrame, test: pd.DataFrame, feature_cols: list[str]) -> ModelResult:
     Xtr, ytr = train[feature_cols].values, train['y'].values

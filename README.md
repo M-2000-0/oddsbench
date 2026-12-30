@@ -51,6 +51,18 @@ python run.py
 
 The `reports/` files currently in the repo are sample artifacts produced by running `python run.py` on the included dataset; regenerate locally to reproduce.
 
+## Sample output (from included `reports/summary.csv`)
+
+| model | brier_mean | brier_std | brier_skill_vs_constant |
+|---|---:|---:|---:|
+| logistic_no_calendar (ablation) | 0.091870 | 0.013601 | 0.371576 |
+| logistic_regression | 0.092238 | 0.014143 | 0.369064 |
+| gboost | 0.098649 | 0.015213 | 0.325211 |
+| baseline_persistence_today | 0.126884 | 0.020799 | 0.132074 |
+| baseline_constant_rate | 0.146192 | 0.025194 | 0.000000 |
+
+*These numbers are from the included generated report artifacts for the fixed dataset/config; they are not universal claims.*
+
 ## Known failure modes / limits
 - **Dataset-specific:** included sample is Melbourne daily minimum temperatures (1981–1990). Results do not generalize automatically.
 - **Small/old dataset:** regime shift and limited sample period apply.
