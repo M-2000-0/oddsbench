@@ -1,93 +1,69 @@
 # oddsbench
 
-A small **probabilistic forecasting & leak-free backtest lab** in Python.
+Walk-forward probabilistic backtest/evaluation harness for a small binary forecasting task (Python).
 
-`oddsbench` makes evaluation the product: time-ordered walk-forward splits, simple baselines, proper scoring rules, calibration, and a reproducible report. No leakage, no shuffled "time series" nonsense.
+## Scope / invariant
+- **Scope:** load a time-ordered CSV dataset, build leak-safe supervised features, run expanding walk-forward folds, score baseline/model probabilities, and write a reproducible report.
+- **Core invariant (code/tests):** evaluation is time-ordered and leak-checked — train ends before test starts and target/future fields are excluded from features (`tests/test_pipeline.py`, `src/split.py`, `src/features.py`).
 
-> The point is not a fancy model. The point is knowing whether you can trust the result.
+## Assumes / Guarantees / Non-Goals
 
-## Problem (v1)
+| Category | Statement | Grounding |
+|---|---|---|
+| Assumes | Input CSV has `Date` and `Temp` columns (daily min temperatures). | `src/ingest.py` |
+| Assumes | Dependencies in `requirements.txt` are installed (pandas, numpy, scikit-learn, tabulate, pytest). | `requirements.txt`, imports |
+| Assumes | `python run.py` is executed from the repo (or with repo-relative paths available as coded). | `run.py` (`ROOT = Path(__file__).resolve().parent`) |
+| Guarantees | Walk-forward splits are time-ordered and `train.date.max() < test.date.min()` (asserted). | `src/split.py`, `test_no_leakage_in_splits` |
+| Guarantees | Supervised features exclude `y`, `date`, `temp_min` (target/raw next-day source column not used as feature). | `src/features.py`, `test_target_not_in_features` |
+| Guarantees | Metric functions return values in expected ranges for valid probabilities (Brier/ECE in [0,1], log loss > 0 in test case). | `src/eval.py`, `test_metrics_range` |
+| Guarantees | Brier Skill Score behaves as expected in the unit test. | `src/eval.py`, `test_brier_skill_score` |
+| Guarantees | Report artifacts are generated (metrics/calibration/summary/report/reliability SVG) by `run.py`. | `src/report.py`, `run.py` |
+| Non-Goal | Not a production forecasting system or trading signal. | README/report wording; no deployment/serving code |
+| Non-Goal | No guarantee that model rankings generalize beyond the included dataset/folds. | Walk-forward report is dataset-specific |
+| Non-Goal | No hyperparameter tuning framework or test-fold tuning. | `run.py` uses fixed model configs |
+| Non-Goal | No external data fetch in `run.py` (dataset is local CSV). | `run.py`, `data/` |
 
-**Will Melbourne's next-day minimum temperature be >= 15°C?**
-
-- Dataset: daily minimum temperatures (Melbourne, 1981–1990), public sample dataset.
-- Target: next-day binary event (`temp_min.shift(-1) >= 15C`).
-- Features: past/current-day lags, rolling stats, day-of-year sin/cos (leakage-safe).
-
-## What it does
-
-- **Leak-free walk-forward backtest** (expanding window, no shuffle, train-before-test asserted).
-- **Baselines first:** constant climatology + persistence ("today implies tomorrow") baseline.
-- **Models:** logistic regression, gradient boosting (sklearn).
-- **Scoring:** Brier score, log loss, MAE, ECE (expected calibration error), Brier skill score.
-- **Calibration:** binned reliability table + SVG reliability diagram.
-- **Variance:** mean ± std across folds (not a single lucky split).
-- **Report:** one command writes metrics/summary/calibration/report + reliability SVG.
-
-## Quick start
+## Verification (exact commands)
 
 ```powershell
 pip install -r requirements.txt
-python run.py
 python -m pytest -q
+python run.py
 ```
 
-## Sample result (this dataset)
-
-| model | Brier (mean ± std) | Log loss | ECE | Brier skill vs constant |
-|---|---:|---:|---:|---:|
-| logistic_regression | 0.0922 ± 0.0141 | 0.2857 | 0.0348 | +0.369 |
-| gboost | 0.0986 ± 0.0152 | 0.3064 | 0.0454 | +0.325 |
-| baseline_persistence_today | 0.1269 ± 0.0208 | 0.4212 | 0.0965 | +0.132 |
-| baseline_constant_rate | 0.1462 ± 0.0252 | 0.4684 | 0.0346 | 0.000 |
-
-Best model by mean Brier: **logistic regression** (beats constant + persistence baselines across 7 walk-forward folds). Reliability diagram: `reports/reliability.svg`.
-
-> Honest note: this is a clean toy evaluation on a small public dataset. It demonstrates the process (leakage control, baselines, calibration), not a production forecast.
-
-## Leakage / honesty rules
-
-- Time-ordered expanding-window splits (no shuffle).
-- Train ends strictly before test starts.
-- Features use only current/past information.
-- Target is next-day outcome and never used as a feature.
-- Baseline included; no test-fold tuning.
-
-See [`docs/spec.md`](docs/spec.md) and [`reports/report.md`](reports/report.md).
-
-## Project layout
-
-```text
-oddsbench/
-  run.py              # one-command evaluation + report
-  requirements.txt
-  data/
-    daily-min-temperatures.csv
-  src/
-    ingest.py         # load/clean
-    features.py       # leak-free supervised features
-    split.py          # walk-forward splits
-    models.py         # baselines + models
-    eval.py           # Brier/log loss/MAE/calibration
-    report.py         # markdown/csv report
-  reports/
-    report.md
-    metrics.csv
-    calibration.csv
-  tests/
-    test_pipeline.py
-  docs/
-    spec.md
+CI (GitHub Actions, `.github/workflows/ci.yml`): runs on `push`/`pull_request` on `ubuntu-latest` with Python 3.12 and executes:
+```sh
+pip install -r requirements.txt
+python -m pytest -q
+python run.py
 ```
 
-## Roadmap
+## CLI / entrypoint
+- No CLI flags. Entrypoint: `python run.py`.
+- Fixed config in `run.py`: `DATA=data/daily-min-temperatures.csv`, `THRESHOLD_C=15.0`, walk-forward `min_train=730, test_size=365, step=365`.
 
-- [ ] Add a second dataset/task (finance/macro/housing) with same harness
-- [ ] Reliability diagram plot (matplotlib optional)
-- [ ] Rolling-origin backtest mode
-- [ ] Confidence intervals / fold variance report
-- [ ] Feature ablation + drift check
+## Outputs (generated)
+- `reports/metrics.csv` (per-fold, per-model)
+- `reports/summary.csv` (mean/std + Brier skill vs constant baseline)
+- `reports/calibration.csv` (best-model calibration bins)
+- `reports/reliability.svg` (best-model reliability diagram)
+- `reports/report.md` (human-readable report)
+
+The `reports/` files currently in the repo are sample artifacts produced by running `python run.py` on the included dataset; regenerate locally to reproduce.
+
+## Known failure modes / limits
+- **Dataset-specific:** included sample is Melbourne daily minimum temperatures (1981–1990). Results do not generalize automatically.
+- **Small/old dataset:** regime shift and limited sample period apply.
+- **Threshold is fixed in code (`15.0C`)**; changing it changes the task/class balance.
+- **Persistence baseline uses a fixed heuristic smoothing** (`0.85/0.15` when today is above/below threshold) in `src/models.py`.
+- **No missing-data strategy beyond basic ingest cleaning** (`dropna` on date/temp after parsing).
+- **No confidence intervals/bootstrap**; summary reports fold mean/std only.
+- **`run.py` assumes repo layout/working paths** as coded (`Path(__file__).resolve().parent`).
+
+## Maintenance status
+- **Status:** active prototype / research artifact (v1).
+- **Evidence:** tests + CI workflow + generated sample report artifacts in repo.
+- **No stability/SLA guarantee.**
 
 ## License
-
-MIT — see [`LICENSE`](LICENSE).
+MIT (`LICENSE`, Copyright (c) 2026 Patricio Zambrano).
