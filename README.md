@@ -16,12 +16,13 @@ A small **probabilistic forecasting & leak-free backtest lab** in Python.
 
 ## What it does
 
-- **Leak-free walk-forward backtest** (expanding window, no shuffle).
-- **Baselines first:** constant climatological rate.
+- **Leak-free walk-forward backtest** (expanding window, no shuffle, train-before-test asserted).
+- **Baselines first:** constant climatology + persistence ("today implies tomorrow") baseline.
 - **Models:** logistic regression, gradient boosting (sklearn).
-- **Scoring:** Brier score, log loss, MAE.
-- **Calibration:** binned predicted probability vs actual rate.
-- **Report:** one command writes `reports/metrics.csv`, `reports/calibration.csv`, `reports/report.md`.
+- **Scoring:** Brier score, log loss, MAE, ECE (expected calibration error), Brier skill score.
+- **Calibration:** binned reliability table + SVG reliability diagram.
+- **Variance:** mean ± std across folds (not a single lucky split).
+- **Report:** one command writes metrics/summary/calibration/report + reliability SVG.
 
 ## Quick start
 
@@ -33,13 +34,14 @@ python -m pytest -q
 
 ## Sample result (this dataset)
 
-| model | Brier | Log loss | MAE |
-|---|---:|---:|---:|
-| logistic_regression | 0.0922 | 0.2857 | 0.1816 |
-| gboost | 0.0986 | 0.3064 | 0.1837 |
-| baseline_constant_rate | 0.1462 | 0.4684 | 0.2920 |
+| model | Brier (mean ± std) | Log loss | ECE | Brier skill vs constant |
+|---|---:|---:|---:|---:|
+| logistic_regression | 0.0922 ± 0.0141 | 0.2857 | 0.0348 | +0.369 |
+| gboost | 0.0986 ± 0.0152 | 0.3064 | 0.0454 | +0.325 |
+| baseline_persistence_today | 0.1269 ± 0.0208 | 0.4212 | 0.0965 | +0.132 |
+| baseline_constant_rate | 0.1462 ± 0.0252 | 0.4684 | 0.0346 | 0.000 |
 
-Best model by mean Brier: **logistic regression** (beats climatology baseline across walk-forward folds).
+Best model by mean Brier: **logistic regression** (beats constant + persistence baselines across 7 walk-forward folds). Reliability diagram: `reports/reliability.svg`.
 
 > Honest note: this is a clean toy evaluation on a small public dataset. It demonstrates the process (leakage control, baselines, calibration), not a production forecast.
 

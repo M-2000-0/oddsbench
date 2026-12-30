@@ -1,5 +1,4 @@
 from __future__ import annotations
-import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -8,13 +7,12 @@ from src.ingest import load_daily_min_temps
 from src.features import make_supervised, feature_columns
 from src.split import walk_forward_splits
 from src.models import get_models, fit_predict
-from src.eval import evaluate_fold, calibration_bins
-from src.report import write_report
+from src.eval import evaluate_fold, calibration_bins, brier_skill_score
+from src.report import write_report, write_reliability_svg
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'data' / 'daily-min-temperatures.csv'
 REPORTS = ROOT / 'reports'
-
 THRESHOLD_C = 15.0
 
 
@@ -28,11 +26,10 @@ def main():
     all_calib = []
     for sp in splits:
         y = sp.test['y'].values
-        for model in get_models():
+        for model in get_models(threshold_c=THRESHOLD_C):
             res = fit_predict(model, sp.train, sp.test, feat_cols)
             m = evaluate_fold(y, res.probs)
             rows.append({'fold': sp.name, 'model': res.name, **m, 'n_test': len(y), 'base_rate_test': float(y.mean())})
-            # collect calibration for best-model candidate later; keep all
             cal = calibration_bins(y, res.probs, n_bins=10)
             cal['fold'] = sp.name
             cal['model'] = res.name
@@ -41,34 +38,41 @@ def main():
     metrics = pd.DataFrame(rows)
     calib_all = pd.concat(all_calib, ignore_index=True) if all_calib else pd.DataFrame()
 
-    # choose best model by mean brier for calibration display
-    best = metrics.groupby('model')['brier'].mean().sort_values().index[0]
+    summary = metrics.groupby('model')[['brier','log_loss','mae','ece']].agg(['mean','std']).reset_index()
+    # flatten columns
+    summary.columns = ['model'] + [f"{a}_{b}" for a,b in summary.columns[1:]]
+    baseline_brier = float(metrics[metrics['model']=='baseline_constant_rate']['brier'].mean())
+    bss = metrics.groupby('model')['brier'].mean().apply(lambda x: brier_skill_score(x, baseline_brier)).reset_index()
+    bss.columns = ['model','brier_skill_vs_constant']
+    summary = summary.merge(bss, on='model').sort_values('brier_mean')
+
+    best = summary.iloc[0]['model']
     calib_best = calib_all[calib_all['model'] == best].copy() if not calib_all.empty else pd.DataFrame()
-    # aggregate calibration across folds by bin
     if not calib_best.empty:
         calib_best = (calib_best.groupby(['bin_lo','bin_hi'], as_index=False)
-                      .agg(count=('count','sum'), pred_mean=('pred_mean','mean'), actual_rate=('actual_rate','mean')))
+                      .agg(count=('count','sum'), pred_mean=('pred_mean','mean'), actual_rate=('actual_rate','mean'), gap=('gap','mean')))
 
     meta = {
-        'problem': f'Probabilistic forecast: will next day\'s minimum temperature be >= {THRESHOLD_C}C? (Melbourne daily min temps)',
+        'problem': f"Probabilistic forecast: will next day's minimum temperature be >= {THRESHOLD_C}C? (Melbourne daily min temps)",
         'dataset': 'daily-min-temperatures.csv (Melbourne, 1981-1990; public sample dataset)',
         'rows': len(sup),
         'folds': len(splits),
         'threshold_c': THRESHOLD_C,
         'positive_rate': float(sup['y'].mean()),
+        'best_model': best,
     }
 
-    report_path = write_report(metrics, calib_best, REPORTS, meta)
+    report_path = write_report(metrics, calib_best, summary, REPORTS, meta)
+    svg_path = write_reliability_svg(calib_best, REPORTS / 'reliability.svg', title=f"Reliability: {best}")
 
-    # console summary
-    summary = metrics.groupby('model')[['brier','log_loss','mae']].mean().sort_values('brier')
     print('oddsbench — walk-forward probabilistic forecast evaluation')
     print(f"dataset rows: {len(sup)}  folds: {len(splits)}  threshold: {THRESHOLD_C}C  positive_rate: {meta['positive_rate']:.3f}")
     print()
-    print(summary.to_string())
+    print(summary[['model','brier_mean','brier_std','log_loss_mean','ece_mean','brier_skill_vs_constant']].to_string(index=False))
     print()
     print(f"best model (mean Brier): {best}")
     print(f"report: {report_path}")
+    print(f"reliability svg: {svg_path}")
 
 if __name__ == '__main__':
     main()
